@@ -1,5 +1,10 @@
 # Dark R
 
+This repository is public. Anyone working here, human or bot, follows
+the stricter public-repository rule at `r/docs/system/git.md`. Internal
+details are referenced only as R-Sys paths, never as private URLs and
+never by copying their contents.
+
 A dark theme for Omarchy. Cyan marks the window you are in. Sage marks what is
 chosen. Amber is hover.
 
