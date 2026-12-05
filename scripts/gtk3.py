@@ -27,7 +27,7 @@ import sys
 import tomllib
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from dark_r_common import (  # noqa: E402  (installed beside this hook)
+from dark_r_common import (  # noqa: E402  (beside this hook in the checkout)
     THEME_NAME,
     active_theme_name,
     load_colors,

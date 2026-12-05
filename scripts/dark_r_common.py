@@ -1,12 +1,10 @@
 """Code shared by the Dark-R installer and its theme-set hooks.
 
-The installer copies this module next to the hooks in ~/.config/omarchy/hooks/.
-Omarchy's hook runner only executes files in theme-set.d/, so it never runs
-on its own. Each hook imports it from its own directory.
+The hooks run from the theme checkout's scripts/ folder, beside this module,
+and import it from there.
 """
 from __future__ import annotations
 
-import hashlib
 from pathlib import Path
 import tomllib
 
@@ -147,97 +145,3 @@ def active_theme_name(home: Path) -> str:
         return path.read_text().strip()
     except OSError:
         return ""
-
-
-# Window geometry. omarchy theme set drops every .lua file from a cloned
-# theme, so the installer keeps this block in ~/.config/hypr/looknfeel.lua.
-# The geometry hook writes it while Dark-R is the active theme and takes it
-# out for any other theme. The bar pills read the same rounding through
-# Style.cornerRadius.
-GEOMETRY = {
-    "gaps_in": 4,
-    "gaps_out": 8,
-    "border_size": 1,
-    "rounding": 10,
-}
-GEOMETRY_BEGIN = "-- BEGIN Dark-R geometry\n"
-GEOMETRY_END = "-- END Dark-R geometry\n"
-# Written by Dark-R before 2.0, which only set the rounding.
-LEGACY_BEGIN = "-- BEGIN Dark-R corners\n"
-LEGACY_END = "-- END Dark-R corners\n"
-GEOMETRY_BLOCK = (
-    GEOMETRY_BEGIN
-    + "hl.config({\n"
-    + "  general = {\n"
-    + f"    gaps_in = {GEOMETRY['gaps_in']},\n"
-    + f"    gaps_out = {GEOMETRY['gaps_out']},\n"
-    + f"    border_size = {GEOMETRY['border_size']},\n"
-    + "  },\n"
-    + "  decoration = {\n"
-    + f"    rounding = {GEOMETRY['rounding']},\n"
-    + "    shadow = { enabled = false },\n"
-    + "  },\n"
-    + "})\n"
-    + GEOMETRY_END
-)
-
-
-def looknfeel_path(home: Path) -> Path:
-    """The file Hyprland reads, following a symlink that stays inside home."""
-    path = home / ".config/hypr/looknfeel.lua"
-    if path.is_symlink():
-        target = path.resolve()
-        if not target.is_relative_to(home) or not target.is_file():
-            raise RuntimeError("Refusing to edit looknfeel.lua symlink: " + str(path))
-        return target
-    return path
-
-
-def _strip(text: str, begin: str, end: str) -> str:
-    start = text.find(begin)
-    if start < 0:
-        return text
-    stop = text.find(end, start)
-    if stop < 0:
-        return text
-    stop += len(end)
-    if start >= 1 and text[start - 1] == "\n":
-        start -= 1
-    return text[:start] + text[stop:]
-
-
-def remove_geometry_block(text: str) -> str:
-    """Drop the Dark-R block, and the rounding-only block of older installs."""
-    return _strip(_strip(text, GEOMETRY_BEGIN, GEOMETRY_END), LEGACY_BEGIN, LEGACY_END)
-
-
-def insert_geometry_block(text: str) -> str:
-    """Append the current block, replacing an older or stale one."""
-    if GEOMETRY_BLOCK in text and LEGACY_BEGIN not in text:
-        return text
-    text = remove_geometry_block(text)
-    if text and not text.endswith("\n"):
-        text += "\n"
-    if text and not text.endswith("\n\n"):
-        text += "\n"
-    return text + GEOMETRY_BLOCK
-
-
-# Files the installer copies out of this checkout. A change to any of them
-# means the installed copies are older than the checkout.
-INSTALLED_SOURCE_SKIP = {"manage.py", "build.py"}
-
-
-def source_digest(root: Path) -> str:
-    h = hashlib.sha256()
-    files = [p for p in sorted((root / "plugins").rglob("*")) if p.is_file()]
-    files += [
-        p for p in sorted((root / "scripts").glob("*.py"))
-        if p.is_file() and p.name not in INSTALLED_SOURCE_SKIP
-    ]
-    for path in files:
-        h.update(str(path.relative_to(root)).encode())
-        h.update(b"\0")
-        h.update(path.read_bytes())
-        h.update(b"\0")
-    return h.hexdigest()

@@ -9,7 +9,7 @@ chosen. Amber is hover.
 
 ![Dark R Showoff](showoff.png)
 
-Tested with Omarchy 4.5.0.
+Tested with Omarchy 4.6.0.
 
 ## Install
 
@@ -98,65 +98,62 @@ in the checkout. Run it as your desktop user:
 
 ```bash
 cd ~/.config/omarchy/themes/dark-r
-./install.sh --dry-run    # list every file it would change, and change nothing
-./install.sh              # all four components
-./install.sh gtk firefox  # only the ones you name
-./install.sh --reinstall  # after omarchy theme update
-./install.sh --uninstall
+./install.sh              # install, or repair an install
+./install.sh --uninstall  # take it all out again
 ```
 
-| Component | What it writes |
+It needs a top or bottom bar. It adds:
+
+| Extra | Where |
 |---|---|
-| `gtk` | A managed sheet in `~/.config/gtk-3.0/` and `~/.config/gtk-4.0/`, and a managed block in each GIMP 3 profile's `gimp.css`. GTK 3 themes compile their colors in, and GTK 4 and libadwaita ignore the theme name, so the user sheet is the only way in. |
-| `firefox` | A managed `userChrome.css` in each Firefox profile. It turns on `toolkit.legacyUserProfileCustomizations.stylesheets` in that profile's `user.js`, which Firefox needs to read it. |
-| `bar` | The Dark-R bar, in `~/.config/omarchy/plugins/` and `shell.json`. Needs a top or bottom bar. |
-| `wallpapers` | Pictures placed directly in `~/Pictures/Wallpapers` become Dark-R wallpapers, linked into `~/.config/omarchy/backgrounds/dark-r/`. Subfolders are left out. While Dark-R is selected, the newest is shown when the current wallpaper is not one of them. |
+| The Dark-R bar | The bar widgets in `~/.config/omarchy/plugins/`, linked to the checkout, and their place in `shell.json`. See [The bar](#the-bar). |
+| GTK colors | A managed sheet in `~/.config/gtk-3.0/` and `~/.config/gtk-4.0/`, and a managed block in each GIMP 3 profile's `gimp.css`. GTK 3 themes compile their colors in, and GTK 4 and libadwaita ignore the theme name, so the user sheet is the only way in. |
+| Firefox colors | A managed `userChrome.css` in each Firefox profile. It turns on `toolkit.legacyUserProfileCustomizations.stylesheets` in that profile's `user.js`, which Firefox needs to read it. |
+| Wallpapers | Pictures placed directly in `~/Pictures/Wallpapers` become Dark-R wallpapers, linked into `~/.config/omarchy/backgrounds/dark-r/`. Subfolders are left out. While Dark-R is selected, the newest is shown when the current wallpaper is not one of them. |
 
-Every install also keeps Dark-R's window geometry (4 px inner and 8 px outer
-gaps, a 1 px border, 10 px rounding, no shadow) in a managed block in
-`~/.config/hypr/looknfeel.lua`. The block is there only while Dark-R is the
-active theme. Another theme gets Omarchy's own geometry back.
+The colors and wallpapers come from one theme-set hook,
+`~/.config/omarchy/hooks/theme-set.d/dark-r.sh`, which runs the scripts in the
+checkout. They are there only while Dark-R is the active theme: another theme
+clears the GTK and Firefox colors and keeps its own wallpaper. Reopen GTK 3, GIMP, GTK 4, and Firefox after a switch
+if they keep the previous colors.
 
-`--light` is short for `gtk firefox wallpapers`. `--reinstall` and `--uninstall`
-keep the components of the first install. To change them, uninstall and install
-again.
+Everything points into the checkout, so `omarchy theme update` updates the
+extras too; there is nothing to reinstall. The next `omarchy theme set "Dark R"`
+reloads the bar's widgets. The installer keeps only the bar as it was before
+install, in `~/.local/state/omarchy-dark-r/`, so uninstall can put your widgets
+back in their places. Uninstall leaves Dark-R selected and the checkout in
+place. The installer never writes to `/usr/share/omarchy`.
 
-The GTK and Firefox colors, and the geometry block, are cleared when another
-theme is applied and come back with Dark-R. The wallpaper links stay in Dark-R's
-own backgrounds folder, and other themes keep their wallpaper. The hooks live in
-`~/.config/omarchy/hooks/`. Reopen GTK 3, GIMP, GTK 4, and Firefox after a
-switch if they keep the previous colors.
-
-`omarchy theme update` updates the checkout, not the installed copies. When they
-fall behind, the next theme switch says so once. Run `./install.sh --reinstall`
-then.
-
-The installer backs up what it replaces in
-`~/.local/state/omarchy-dark-r/backups/`. A managed file you edited by hand
-stops `--reinstall` and `--uninstall`, and they name the file. Uninstall leaves
-Dark-R selected and the checkout in place. The installer never writes to
-`/usr/share/omarchy`.
+Window gaps, border width, and rounding stay Omarchy's and yours; only the
+border colors are the theme's. An earlier Dark-R kept its own geometry in
+`~/.config/hypr/looknfeel.lua`; `./install.sh` and `--uninstall` take that
+block out.
 
 ### The bar
 
-The bar component swaps four Omarchy widgets for Dark-R copies:
+The installer swaps three Omarchy widgets for Dark-R skins of them:
 
 - The Omarchy button is a sage pill at the screen edge.
 - The workspaces are crumbs, moved to the center. The calendar and the workspace
   indicator trade places, unless you already replaced one of them.
 - The clock is a chip that reads `yyyyMM.dd ddd HH:mm`. Its calendar is
   Omarchy's own.
-- Active indicators are sage.
 
 It adds a plate under the right side of the bar, and a starfield that starts
 hidden. Right-click an empty part of the bar to show or hide the stars. They
 stop while the bar is hidden and when `omarchy toggle animations` turns motion
 off.
 
-Each copy keeps Omarchy's behavior: every monitor's own block of workspaces,
-scrolling, layout switching, translations, and IPC. Widgets you added yourself
-stay where you put them. With any other theme the copies look like Omarchy's own
-widgets. Their colors come from the `[dark-r]` section of `shell.toml`, and a
+Running `./install.sh` again leaves the bar as you arranged it. After
+`omarchy bar reset` it puts the Dark-R widgets back.
+
+A skin copies none of Omarchy's code. It loads Omarchy's own widget from the
+running shell and only restyles it, so every monitor's own block of workspaces,
+scrolling, layout switching, translations, IPC, and whatever a later Omarchy
+adds stay Omarchy's. Widgets you added yourself stay where you put them. With
+any other theme the skins look like Omarchy's own widgets, and so does a skin
+whose Omarchy widget changed under it: it turns itself off rather than break
+the widget. Their colors come from the `[dark-r]` section of `shell.toml`, and a
 key in `~/.config/omarchy/shell.toml` overrides one.
 
 ## Where the colors go
@@ -200,10 +197,25 @@ switcher. `showoff.png` is the third. After a new screenshot of that preview,
 colors, as the stock previews do, only when every theme color stays exact and no
 pixel visibly changes. Otherwise it recompresses without loss.
 
-The four bar widgets are copies of Omarchy's, each marked with the release it is
-based on and with its own changes marked `Dark-R`. After an Omarchy update,
-`scripts/fork-drift.sh` shows how far each has drifted. `--diff` prints the
-diffs.
+The three bar skins share `templates/StockWidget.qml`, which `build.py` copies
+into each of them. It loads Omarchy's widget, passes on what the bar gives the
+plugin, and gives each element the skin's decoration: `Binding`s that set the
+element's properties, which hand Omarchy's values back when the skin turns
+off, and shapes drawn behind it. Each skin lists every name it reads in its
+`contract` and `elementContract`. When the running Omarchy lacks one, the skin
+stays off and the shell log names what is missing. Its manifest records the
+widget it skins and the release it was tested with.
+
+After an Omarchy update, `scripts/skin-check.sh` checks every skin against the
+installed shell: the widget file, each listed name, and the widget's settings
+schema. The tests run it too.
+
+The installed plugins are links into the checkout, and the shell does not
+follow links when it watches for edits. After editing a plugin here, run
+`omarchy-shell shell reloadPlugins`.
+
+Write `Commons.Color`, with `import qs.Commons as Commons`, never a bare
+`Color`: Qt Quick's own `Color` type wins that name.
 
 ```bash
 python3 -m unittest discover -s tests -v
@@ -219,7 +231,7 @@ The wallpapers `3sync-4k.png`, `warp-cruise.png`, and `hyper-j-4k.jpg` are by
 Andrea Ratto and covered by this repository's license. Originally based on
 [LCARS for Omarchy](https://github.com/yzingher/omarchy-lcars-theme) by Yoav
 Zingher (yzingher). The Omarchy wordmark in `unlock.png` and
-`backgrounds/omarchy.webp`, and the bar widgets the Dark-R copies adapt, are
+`backgrounds/omarchy.webp`, and the bar widgets the Dark-R skins restyle, are
 from [Omarchy](https://github.com/basecamp/omarchy) by David Heinemeier Hansson.
 
 ## License

@@ -1,89 +1,67 @@
 import QtQuick
 import qs.Commons
+import qs.Commons as Commons
 import qs.Ui
 
 // The Omarchy button. With Dark-R it is a sage pill that meets the screen
-// edge. With any other theme it is Omarchy's own button, unchanged.
-// Based on Omarchy 4.5.0 plugins/menu/BarWidget.qml.
+// edge. The button is Omarchy's own, loaded from the running shell, so its
+// clicks are Omarchy's; this file only restyles it (see StockWidget.qml).
+// With any other theme, or if an Omarchy update renames what the skin reads,
+// it is Omarchy's button unchanged.
 BarWidget {
   id: root
-  moduleName: "omarchy.menu"
-  // The Dark-R look follows the active theme's shell.toml, not the palette,
-  // so a colors.toml overlay keeps it.
-  readonly property bool darkR: Color.themeShellValues["dark-r.theme"] === "dark-r"
-  // LeftModules insets the group by space(8). Cancel that so the pill meets
-  // the screen edge. sideGap stays between this pill and the next control.
+
+  // The look follows the active theme's shell.toml, not the palette, so a
+  // colors.toml overlay keeps it. Color is qualified: Qt Quick has a Color
+  // type of its own that wins the bare name.
+  readonly property bool darkR: Commons.Color.themeShellValues["dark-r.theme"] === "dark-r"
+  // The bar insets the left section by space(8). Cancel that so the pill
+  // meets the screen edge. sideGap stays between this pill and the next control.
   readonly property int sideGap: Style.space(3)
   readonly property int edgeInset: Style.space(8)
 
   function tone(key, fallback) {
-    return Color.flatColor(Color.pick("dark-r." + key, ""), fallback)
+    return Commons.Color.flatColor(Commons.Color.pick("dark-r." + key, ""), fallback)
   }
 
-  function open(button) {
-    if (!root.bar) return
-    if (button === Qt.RightButton) root.bar.run("xdg-terminal-exec")
-    else root.bar.run("omarchy-shell shell toggle omarchy.menu '{\"menu\":\"root\"}'")
-  }
+  implicitWidth: stock.implicitWidth
+  implicitHeight: stock.implicitHeight
 
-  implicitWidth: content.item ? content.item.implicitWidth : 0
-  implicitHeight: content.item ? content.item.implicitHeight : 0
+  StockWidget {
+    id: stock
+    anchors.fill: parent
+    stock: "plugins/menu/BarWidget.qml"
+    // The button: a BarIconButton, told apart by its glyph measurements.
+    elementContract: ["text", "fixedWidth", "foreground", "tooltipHovered", "fontFamily", "glyphPaintedWidth"]
+    enabled: root.darkR && !root.vertical
 
-  // One button exists at a time: each registers itself as a click target.
-  Loader {
-    id: content
-    sourceComponent: root.darkR ? pillButton : stockButton
-  }
+    bar: root.bar
+    settings: root.settings
+    moduleName: root.moduleName
+    fixedEdge: root.fixedEdge
+    inTraySection: root.inTraySection
+    underFullscreen: root.underFullscreen
 
-  Component {
-    id: stockButton
-
-    Item {
-      implicitWidth: button.implicitWidth
-      implicitHeight: button.implicitHeight
-      width: root.width
-      height: root.height
-
-      BarIconButton {
-        id: button
+    decoration: Component {
+      Item {
+        id: pill
+        property Item element
+        property Item widget
         anchors.fill: parent
-        bar: root.bar
-        text: ""
-        fontFamily: "omarchy"
-        onPressed: function(button) { root.open(button) }
-      }
-    }
-  }
+        z: -1
 
-  Component {
-    id: pillButton
-
-    Item {
-      implicitWidth: button.implicitWidth
-      implicitHeight: button.implicitHeight
-      width: root.width
-      height: root.height
-
-      WidgetButton {
-        id: button
-        anchors.fill: parent
-        anchors.leftMargin: -root.edgeInset
-        anchors.rightMargin: root.sideGap
-        bar: root.bar
-        text: ""
-        fontFamily: "omarchy"
-        fontSize: 18
-        foreground: root.tone("ink", Color.background)
-        fixedWidth: Style.space(32) - root.edgeInset + root.sideGap * 2
-        horizontalMargin: 7.5
-        // The stock label centers on the full button, below this shorter
-        // pill, and the glyph leans right in its em box. Draw it here instead.
-        labelVisible: false
-        onPressed: function(button) { root.open(button) }
+        // The pill reaches the screen edge and stops sideGap short of the next
+        // control; the button's click area goes with it.
+        Binding { target: pill.element; property: "anchors.leftMargin"; value: -root.edgeInset }
+        Binding { target: pill.element; property: "anchors.rightMargin"; value: root.sideGap }
+        Binding { target: pill.element; property: "fixedWidth"; value: Style.space(32) - root.edgeInset + root.sideGap * 2 }
+        // Omarchy's glyph sizes itself to the bar's icons and centers on the
+        // full slot. The pill's mark is larger and centers on the pill, so it
+        // is drawn here and Omarchy's is cleared.
+        Binding { target: pill.element; property: "foreground"; value: "transparent" }
 
         Rectangle {
-          id: pill
-          z: -1
+          id: shape
           anchors.left: parent.left
           anchors.right: parent.right
           anchors.top: parent.top
@@ -92,18 +70,18 @@ BarWidget {
           // Hyprland's decoration:rounding.
           radius: Style.cornerRadius
           // Resting sage. Hover matches an inactive workspace crumb.
-          color: button.tooltipHovered ? root.tone("pill-hover", Color.accent) : root.tone("pill", Color.accent)
+          color: pill.element.tooltipHovered ? root.tone("pill-hover", Commons.Color.accent) : root.tone("pill", Commons.Color.accent)
           Behavior on color { ColorAnimation { duration: Style.duration(120) } }
         }
 
         Text {
-          anchors.centerIn: pill
+          anchors.centerIn: shape
           anchors.horizontalCenterOffset: -0.5
           textFormat: Text.PlainText
-          text: ""
-          color: button.foreground
-          font.family: "omarchy"
-          font.pixelSize: button.fontSize
+          text: pill.element.text
+          color: root.tone("ink", Commons.Color.background)
+          font.family: pill.element.fontFamily
+          font.pixelSize: 18
           renderType: Text.NativeRendering
         }
       }

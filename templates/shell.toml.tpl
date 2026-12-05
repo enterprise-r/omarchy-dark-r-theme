@@ -122,8 +122,6 @@ crumb-occupied = "{{ dark_foreground }}"
 crumb-empty = "{{ hyprland_inactive_border }}"
 crumb-empty-text = "{{ bright_foreground }}"
 crumb-hover = "{{ bright_green }}"
-# An active indicator icon.
-indicator-active = "{{ green }}"
 # The plate under dark bar text, when a bright wallpaper turns that text dark.
 plate-light = "{{ foreground }}"
 # The starfield.

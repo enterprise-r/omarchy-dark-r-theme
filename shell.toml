@@ -122,8 +122,6 @@ crumb-occupied = "#9385a5"
 crumb-empty = "#3f2c53"
 crumb-empty-text = "#fff3e6"
 crumb-hover = "#9add6d"
-# An active indicator icon.
-indicator-active = "#77af8a"
 # The plate under dark bar text, when a bright wallpaper turns that text dark.
 plate-light = "#e0e6e2"
 # The starfield.

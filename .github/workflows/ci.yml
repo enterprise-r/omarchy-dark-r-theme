@@ -22,7 +22,7 @@ jobs:
         run: python3 scripts/build.py --check
 
       - name: Shell scripts
-        run: shellcheck install.sh scripts/fork-drift.sh
+        run: shellcheck install.sh scripts/skin-check.sh
 
       - name: Image sizes
         run: |

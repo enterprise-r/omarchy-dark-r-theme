@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "id": "dark-r.workspaces",
   "name": "Dark-R Workspaces",
-  "version": "1.0.0",
+  "version": "2.0.0",
   "author": "Andrea Ratto",
   "description": "Workspace number indicators",
   "kinds": [
@@ -18,7 +18,7 @@
     "allowMultiple": false
   },
   "omarchy": {
-    "clonedFrom": "omarchy.workspaces",
-    "basedOn": "4.5.0"
+    "skins": "plugins/bar/widgets/Workspaces.qml",
+    "testedWith": "4.6.0"
   }
 }

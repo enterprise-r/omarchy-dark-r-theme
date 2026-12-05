@@ -24,7 +24,7 @@ import subprocess
 import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from dark_r_common import active_theme_name  # noqa: E402  (installed beside this hook)
+from dark_r_common import active_theme_name  # noqa: E402  (beside this hook in the checkout)
 
 THEME = "dark-r"
 EXTENSIONS = {

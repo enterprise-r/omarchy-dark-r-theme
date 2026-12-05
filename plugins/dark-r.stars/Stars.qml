@@ -1,6 +1,7 @@
 import QtQuick
 import Quickshell
 import qs.Commons
+import qs.Commons as Commons
 import qs.Ui
 
 // Slow star trails behind the Dark-R bar controls. Off until a right-click on
@@ -10,15 +11,15 @@ import qs.Ui
 BarWidget {
   id: root
   // The look follows the active theme's shell.toml, not the palette.
-  readonly property bool darkR: Color.themeShellValues["dark-r.theme"] === "dark-r"
+  readonly property bool darkR: Commons.Color.themeShellValues["dark-r.theme"] === "dark-r"
   // Palette colors only: bright cyan and foreground heads, blue and brown tails.
-  readonly property color starColor: tone("star", Color.foreground)
-  readonly property color headColor: tone("star-head", Color.foreground)
-  readonly property color tailColor: tone("star-tail", Color.accent)
-  readonly property color warmTailColor: tone("star-tail-warm", Color.accent)
+  readonly property color starColor: tone("star", Commons.Color.foreground)
+  readonly property color headColor: tone("star-head", Commons.Color.foreground)
+  readonly property color tailColor: tone("star-tail", Commons.Color.accent)
+  readonly property color warmTailColor: tone("star-tail-warm", Commons.Color.accent)
 
   function tone(key, fallback) {
-    return Color.flatColor(Color.pick("dark-r." + key, ""), fallback)
+    return Commons.Color.flatColor(Commons.Color.pick("dark-r." + key, ""), fallback)
   }
   readonly property var hostWindow: root.QsWindow.window
   // The layout entry loads this decoration but occupies no bar space.
@@ -44,8 +45,8 @@ BarWidget {
   property Item barStrip: null
 
   // The bar's own strip, found by walking up from this widget. Omarchy has no
-  // plugin API for drawing behind the bar, so this reads its item tree as of
-  // Omarchy 4.5.0. When the shape is not found the stars draw nothing.
+  // plugin API for drawing behind the bar, so this reads its item tree, last
+  // checked on Omarchy 4.6.0. When the shape is not found the stars draw nothing.
   function findStrip() {
     var window = root.hostWindow
     if (!window || !window.contentItem) return null

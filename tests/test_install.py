@@ -24,158 +24,254 @@ BASE = {'version': 1, 'idle': {'lock': 420}, 'plugins': [{'id': 'personal.lock'}
             'center': [{'id': 'omarchy.clock', 'format': 'HH:mm', 'timezone': 'Europe/Zurich'}],
             'right': [{'id': 'omarchy.audio'}, {'id': 'personal.agent', 'color': 'green'}]}}}
 
+
 class Installation(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
         self.home = Path(self.tmp.name)/'user'
-        self.shell = self.home/'.config/omarchy/shell.json'
+        self.config = self.home/'.config/omarchy'
+        self.shell = self.config/'shell.json'
         m.write_json(self.shell, BASE)
-        self.current = self.home/'.local/state/omarchy/current/theme.name'
-        self.current.parent.mkdir(parents=True)
-        self.current.write_text('nord\n')
         self.platform = Path(self.tmp.name)/'platform'
         marker = self.platform/'shell/Ui/PluginBarApi.qml'
         marker.parent.mkdir(parents=True)
         marker.write_text('supported')
-    def install(self, **kwargs):
-        kwargs.setdefault('source', self.source_copy())
-        return m.install(self.home, apply=False, omarchy_path=self.platform, **kwargs)
-    def uninstall(self, **kwargs):
-        kwargs.setdefault('source', self.source_copy())
-        kwargs.setdefault('apply', False)
-        return m.uninstall(self.home, **kwargs)
-    def source_copy(self):
-        # The installer only runs when this directory is the theme checkout.
-        theme = self.home/'.config/omarchy/themes/dark-r'
-        if theme.exists() or theme.is_symlink():
-            return theme
-        theme.mkdir(parents=True)
-        (theme/'scripts').mkdir()
-        for name in ('colors.toml', 'shell.toml', 'icons.theme'):
-            shutil.copy2(ROOT/name, theme/name)
-        shutil.copytree(ROOT/'backgrounds', theme/'backgrounds')
+        self.checkout = self.checkout_copy()
+        self.hook = self.config/'hooks/theme-set.d/dark-r.sh'
+        self.record = self.home/'.local/state/omarchy-dark-r/install.json'
+    def checkout_copy(self):
+        # The installer only runs from the theme checkout Omarchy cloned.
+        theme = self.config/'themes/dark-r'
+        (theme/'scripts').mkdir(parents=True)
         shutil.copytree(ROOT/'plugins', theme/'plugins')
-        for script in ('dark_r_common.py', 'gtk3.py', 'gtk4-libadwaita.py', 'firefox-chrome.py', 'wallpapers.py', 'geometry.py'):
+        for script in ('dark_r_common.py', 'gtk3.py', 'gtk4-libadwaita.py', 'firefox-chrome.py', 'wallpapers.py'):
             shutil.copy2(ROOT/'scripts'/script, theme/'scripts'/script)
         (theme/'.git').mkdir()
         return theme
-    def assert_gtk4_hooks(self):
-        hook = self.home/'.config/omarchy/hooks/theme-set.d/dark-r-gtk4.sh'
-        helper = self.home/'.config/omarchy/hooks/dark-r-gtk4-libadwaita.py'
-        self.assertTrue(helper.is_file())
-        self.assertIn('dark-r-gtk4-libadwaita.py', hook.read_text())
-        self.assertTrue(hook.is_file())
-    def assert_always_hooks(self):
-        # Every install ships the geometry hook and the module the hooks share.
-        hook = self.home/'.config/omarchy/hooks/theme-set.d/dark-r-geometry.sh'
-        self.assertIn('dark-r-geometry.py', hook.read_text())
-        self.assertTrue((self.home/'.config/omarchy/hooks/dark-r-geometry.py').is_file())
-        self.assertTrue((self.home/'.config/omarchy/hooks/dark_r_common.py').is_file())
-        # Omarchy uses the theme's own vscode-theme.json; there is no VS Code hook.
-        self.assertFalse((self.home/'.config/omarchy/hooks/dark-r-vscode-surfaces.py').exists())
-    def test_gtk4_hooks_install_with_theme_only(self):
-        self.install(theme_only=True)
-        self.assert_gtk4_hooks()
-        self.assert_always_hooks()
+    def install(self, **kwargs):
+        kwargs.setdefault('source', self.checkout)
+        return m.install(self.home, apply=False, omarchy_path=self.platform, **kwargs)
+    def uninstall(self, **kwargs):
+        kwargs.setdefault('source', self.checkout)
+        return m.uninstall(self.home, apply=False, **kwargs)
+    def layout(self):
+        return json.loads(self.shell.read_text())['bar']['layout']
+    def ids(self):
+        return [x['id'] for entries in self.layout().values() for x in entries]
+    def test_round_trip_preserves_unrelated_changes(self):
+        self.install()
+        d = json.loads(self.shell.read_text())
+        clock = next(x for x in d['bar']['layout']['left'] if x['id'] == 'dark-r.clock')
+        self.assertEqual((clock['format'], clock['timezone']), ('HH:mm', 'Europe/Zurich'))
+        self.assertIn('dark-r.plate', [x['id'] for x in d['bar']['layout']['right']])
+        self.assertIn({'id': 'dark-r.stars', 'shown': False}, d['bar']['layout']['left'])
+        self.assertEqual(d['bar']['layout']['center'][0]['id'], 'dark-r.workspaces')
+        self.assertNotIn('centerAnchor', d['bar'])
+        self.assertEqual((d['idle'], d['plugins']), (BASE['idle'], BASE['plugins']))
+        d['idle']['lock'] = 900
+        d['bar']['layout']['right'].append({'id': 'new.widget'})
+        clock['timezone'] = 'UTC'
+        m.write_json(self.shell, d)
         self.uninstall()
-        self.assertFalse((self.home/'.config/omarchy/hooks/theme-set.d/dark-r-gtk4.sh').exists())
-        self.assertFalse((self.home/'.config/omarchy/hooks/dark-r-gtk4-libadwaita.py').exists())
-        self.assertFalse((self.home/'.config/omarchy/hooks/theme-set.d/dark-r-geometry.sh').exists())
-        self.assertFalse((self.home/'.config/omarchy/hooks/dark_r_common.py').exists())
-        self.assertFalse((self.home/'.config/omarchy/hooks/theme-set.d/dark-r-firefox.sh').exists())
-        self.assertFalse((self.home/'.config/omarchy/hooks/dark-r-firefox-chrome.py').exists())
-        self.assertFalse((self.home/'.config/omarchy/hooks/dark-r-gtk3.py').exists())
-        self.assertFalse((self.home/'.config/omarchy/hooks/theme-set.d/dark-r-wallpapers.sh').exists())
-    def test_wallpaper_hook_installs(self):
-        self.install(theme_only=True)
-        hook = self.home/'.config/omarchy/hooks/theme-set.d/dark-r-wallpapers.sh'
-        self.assertIn('dark-r-wallpapers.py', hook.read_text())
-        self.assertTrue((self.home/'.config/omarchy/hooks/dark-r-wallpapers.py').is_file())
+        d = json.loads(self.shell.read_text())
+        self.assertEqual(d['idle']['lock'], 900)
+        self.assertEqual(d['bar']['layout']['right'][-1]['id'], 'new.widget')
+        self.assertEqual(d['bar']['layout']['center'][0], {'id': 'omarchy.clock', 'format': 'HH:mm', 'timezone': 'UTC'})
+        self.assertEqual(d['bar']['centerAnchor'], 'omarchy.clock')
+        self.assertFalse(any(i.startswith('dark-r.') for i in self.ids()))
+        self.assertFalse(self.hook.exists())
+        self.assertEqual(list((self.config/'plugins').iterdir()), [])
+        self.assertFalse(self.record.parent.exists())
+        self.assertTrue((self.checkout/'plugins/dark-r.clock/BarWidget.qml').is_file())
+    def test_plugins_are_links_into_the_checkout(self):
+        self.install()
+        for plugin in (self.checkout/'plugins').iterdir():
+            link = self.config/'plugins'/plugin.name
+            self.assertTrue(link.is_symlink(), plugin.name)
+            self.assertEqual(link.resolve(), plugin.resolve())
+        # A plugin the checkout drops loses its link on the next run.
+        shutil.rmtree(self.checkout/'plugins/dark-r.band')
+        self.install()
+        self.assertFalse((self.config/'plugins/dark-r.band').is_symlink())
+    def test_one_hook_runs_the_checkout_scripts(self):
+        self.install()
+        text = self.hook.read_text()
+        self.assertTrue(os.access(self.hook, os.X_OK))
+        self.assertIn(f'scripts="{self.checkout}/scripts"', text)
+        for name in m.HOOK_SCRIPTS:
+            self.assertTrue((self.checkout/'scripts'/f'{name}.py').is_file(), name)
+            self.assertIn(name, text)
+        self.assertEqual(sorted(p.name for p in (self.config/'hooks').rglob('*') if p.is_file()), ['dark-r.sh'])
+        result = subprocess.run(['bash', '-n', str(self.hook)], capture_output=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+    def test_hook_does_nothing_without_the_checkout(self):
+        self.install()
+        shutil.rmtree(self.checkout)
+        result = subprocess.run(['bash', str(self.hook)], capture_output=True, text=True)
+        self.assertEqual((result.returncode, result.stderr), (0, ''))
+    def test_running_again_keeps_the_bar_as_arranged(self):
+        self.install()
+        d = json.loads(self.shell.read_text())
+        d['bar']['layout']['right'].insert(0, d['bar']['layout']['left'].pop(0))
+        m.write_json(self.shell, d)
+        self.install()
+        self.assertEqual(json.loads(self.shell.read_text()), d)
+        # The first run's record still undoes the swap.
         self.uninstall()
-        self.assertFalse(hook.exists())
-    def test_install_sets_window_rounding(self):
+        self.assertEqual(self.layout()['center'][0]['id'], 'omarchy.clock')
+    def test_running_again_after_a_bar_reset_puts_the_widgets_back(self):
+        self.install()
+        m.write_json(self.shell, BASE)
+        self.install()
+        self.assertIn('dark-r.workspaces', self.ids())
+        self.assertEqual(self.ids().count('dark-r.plate'), 1)
+    def test_running_again_replaces_what_an_older_installer_copied(self):
+        old_plugin = self.config/'plugins/dark-r.clock'
+        old_plugin.mkdir(parents=True)
+        (old_plugin/'Model.js').write_text('// copied\n')
+        hooks = self.config/'hooks'
+        (hooks/'theme-set.d').mkdir(parents=True)
+        for name in ('dark-r-gtk3.py', 'dark_r_common.py', 'theme-set.d/dark-r-gtk3.sh', 'theme-set.d/other.sh'):
+            (hooks/name).write_text('# old\n')
+        self.install()
+        self.assertTrue(old_plugin.is_symlink())
+        self.assertEqual(sorted(str(p.relative_to(hooks)) for p in hooks.rglob('*') if p.is_file()),
+                         ['theme-set.d/dark-r.sh', 'theme-set.d/other.sh'])
+    def test_other_plugins_are_left_alone(self):
+        mine = self.config/'plugins/personal.lock'
+        mine.mkdir(parents=True)
+        elsewhere = self.config/'plugins/dark-r.lock'
+        elsewhere.mkdir()
+        self.install()
+        self.uninstall()
+        self.assertTrue(mine.is_dir())
+        self.assertTrue(elsewhere.is_dir())
+    def test_center_group_stays_beside_the_workspaces(self):
+        d = copy.deepcopy(BASE)
+        d['bar']['layout']['centerBegin'] = [{'id': 'personal.before'}]
+        d['bar']['layout']['center'] = [
+            {'id': 'omarchy.indicators'},
+            {'id': 'omarchy.clock', 'format': 'HH:mm', 'timezone': 'Europe/Zurich'},
+            {'id': 'omarchy.elsewhen'},
+        ]
+        d['bar']['layout']['centerEnd'] = [{'id': 'personal.after'}]
+        m.write_json(self.shell, d)
+        self.install()
+        laid = self.layout()
+        self.assertEqual([x['id'] for x in laid['centerBegin']], ['personal.before', 'omarchy.indicators'])
+        self.assertEqual([x['id'] for x in laid['center']], ['dark-r.workspaces'])
+        self.assertEqual([x['id'] for x in laid['centerEnd']], ['omarchy.elsewhen', 'personal.after'])
+        self.assertEqual(laid['left'][1]['id'], 'dark-r.clock')
+        current = json.loads(self.shell.read_text())
+        current['bar']['layout']['centerEnd'].append({'id': 'new.widget'})
+        m.write_json(self.shell, current)
+        self.uninstall()
+        layout = self.layout()
+        self.assertEqual([x['id'] for x in layout['center']], ['omarchy.indicators', 'omarchy.clock', 'omarchy.elsewhen'])
+        self.assertEqual([x['id'] for x in layout['left']], ['omarchy.menu', 'omarchy.workspaces', 'personal.chat'])
+        self.assertEqual(layout['centerEnd'][-1]['id'], 'new.widget')
+        self.assertEqual([x['id'] for x in layout['centerBegin']], ['personal.before'])
+    def test_dropped_indicators_skin_gives_omarchy_its_widget_back(self):
+        self.install()
+        d = json.loads(self.shell.read_text())
+        d['bar']['layout']['right'].insert(0, {'id': 'dark-r.indicators', 'items': ['NightLight']})
+        m.write_json(self.shell, d)
+        (self.config/'plugins/dark-r.indicators').symlink_to(self.checkout/'plugins/dark-r.indicators')
+        self.install()
+        self.assertEqual(self.layout()['right'][0], {'id': 'omarchy.indicators', 'items': ['NightLight']})
+        self.assertFalse((self.config/'plugins/dark-r.indicators').is_symlink())
+        d['bar']['layout']['right'][0]['id'] = 'dark-r.indicators'
+        m.write_json(self.shell, d)
+        self.uninstall()
+        self.assertEqual(self.layout()['right'][0], {'id': 'omarchy.indicators', 'items': ['NightLight']})
+    def test_uninstall_without_a_record_still_restores_the_widgets(self):
+        d = copy.deepcopy(BASE)
+        d['bar']['layout']['center'].insert(0, {'id': 'omarchy.menu', 'size': 2})
+        m.write_json(self.shell, d)
+        self.install()
+        self.record.unlink()
+        self.uninstall()
+        # Without the record the widgets come back where they stand.
+        self.assertIn({'id': 'omarchy.menu', 'size': 2}, [x for entries in self.layout().values() for x in entries])
+        self.assertFalse(any(i.startswith('dark-r.') for i in self.ids()))
+        self.assertEqual(self.ids().count('omarchy.clock'), 1)
+    def test_uninstall_twice_changes_nothing_more(self):
+        self.install()
+        self.uninstall()
+        once = self.shell.read_text()
+        self.uninstall()
+        self.assertEqual(self.shell.read_text(), once)
+    def test_old_geometry_blocks_are_taken_out(self):
+        # Window borders come from the theme; nothing else sets them.
         look = self.home/'.config/hypr/looknfeel.lua'
         look.parent.mkdir(parents=True)
-        original = 'hl.config({ general = { gaps_in = 2 } })\n'
-        look.write_text(original)
+        mine = 'hl.config({ general = { gaps_in = 2 } })\n'
+        old = ('\n-- BEGIN Dark-R geometry\nhl.config({ general = { border_size = 1 } })\n-- END Dark-R geometry\n'
+               '\n-- BEGIN Dark-R corners\nhl.config({ decoration = { rounding = 10 } })\n-- END Dark-R corners\n')
+        look.write_text(mine + old)
         self.install()
-        text = look.read_text()
-        self.assertIn('rounding = 10', text)
-        self.assertIn('gaps_in = 2', text)
-        self.assertIn('gaps_out = 8', text)
-        self.assertIn('border_size = 1', text)
-        self.assertIn('shadow = { enabled = false }', text)
-        self.assertEqual(text.count('BEGIN Dark-R geometry'), 1)
-        record = json.loads((self.home/'.local/state/omarchy-dark-r/install.json').read_text())
-        self.assertFalse(record['geometry_created_looknfeel'])
-        self.install(reinstall=True)
-        self.assertEqual(look.read_text().count('BEGIN Dark-R geometry'), 1)
-        self.assertIn('gaps_in = 2', look.read_text())
+        self.assertEqual(look.read_text(), mine)
+        look.write_text(mine + old)
         self.uninstall()
-        self.assertEqual(look.read_text(), original)
-    def test_install_follows_looknfeel_symlink(self):
-        real = self.home/'.dotfiles/config/hypr/looknfeel.lua'
-        real.parent.mkdir(parents=True)
-        original = 'hl.config({ general = { gaps_in = 2 } })\n'
-        real.write_text(original)
-        link = self.home/'.config/hypr/looknfeel.lua'
-        link.parent.mkdir(parents=True)
-        link.symlink_to(real)
-        self.install()
-        self.assertTrue(link.is_symlink())
-        self.assertIn('rounding = 10', real.read_text())
-        self.assertIn('gaps_in = 2', real.read_text())
-        self.uninstall()
-        self.assertEqual(real.read_text(), original)
-        self.assertTrue(link.is_symlink())
-    def test_light_install_creates_rounding_file(self):
-        self.install(theme_only=True)
+        self.assertEqual(look.read_text(), mine)
+    def test_install_leaves_window_geometry_alone(self):
         look = self.home/'.config/hypr/looknfeel.lua'
-        self.assertIn('rounding = 10', look.read_text())
-        record = json.loads((self.home/'.local/state/omarchy-dark-r/install.json').read_text())
-        self.assertTrue(record['geometry_created_looknfeel'])
-        self.uninstall()
+        self.install()
         self.assertFalse(look.exists())
-    def test_gtk3_hook_installs(self):
-        self.install(theme_only=True)
-        hook = self.home/'.config/omarchy/hooks/theme-set.d/dark-r-gtk3.sh'
-        self.assertIn('dark-r-gtk3.py', hook.read_text())
-        self.assertTrue((self.home/'.config/omarchy/hooks/dark-r-gtk3.py').is_file())
-    def test_reinstall_adds_gtk4_hooks_to_old_record(self):
-        source = self.source_copy()
-        self.install(source=source)
-        record_path = self.home/'.local/state/omarchy-dark-r/install.json'
-        record = json.loads(record_path.read_text())
-        record['targets'] = [entry for entry in record['targets'] if 'gtk4' not in entry['path']]
-        for path in [
-            self.home/'.config/omarchy/hooks/dark-r-gtk4-libadwaita.py',
-            self.home/'.config/omarchy/hooks/theme-set.d/dark-r-gtk4.sh',
-        ]:
-            if path.exists():
-                path.unlink()
-        record_path.write_text(json.dumps(record))
-        self.install(source=source, reinstall=True)
-        self.assert_gtk4_hooks()
-        self.assert_always_hooks()
-        saved = json.loads(record_path.read_text())
-        self.assertTrue(any(entry['path'].endswith('dark-r-gtk4-libadwaita.py') for entry in saved['targets']))
-        self.assertTrue(any(entry['path'].endswith('dark-r-gtk4.sh') for entry in saved['targets']))
-        self.assertFalse(any('vscode' in entry['path'] for entry in saved['targets']))
-        self.assertTrue(any(entry['path'].endswith('dark-r-geometry.sh') for entry in saved['targets']))
-    def test_reinstall_copies_plugins_missing_from_old_record(self):
-        source = self.source_copy()
-        self.install(source=source)
-        record_path = self.home/'.local/state/omarchy-dark-r/install.json'
-        record = json.loads(record_path.read_text())
-        record['targets'] = [entry for entry in record['targets'] if not entry['path'].endswith('/dark-r.plate')]
-        record_path.write_text(json.dumps(record))
-        plate = self.home/'.config/omarchy/plugins/dark-r.plate/Plate.qml'
-        plate.write_text('// stale\n')
-        self.install(source=source, reinstall=True)
-        self.assertIn('plateColor', plate.read_text())
-        saved = json.loads(record_path.read_text())
-        self.assertTrue(any(entry['path'].endswith('/dark-r.plate') for entry in saved['targets']))
+    def test_symlinked_shell_json_is_written_through(self):
+        real = self.home/'.dotfiles/shell.json'
+        real.parent.mkdir(parents=True)
+        shutil.move(self.shell, real)
+        self.shell.symlink_to(real)
+        self.install()
+        self.assertTrue(self.shell.is_symlink())
+        self.assertIn('dark-r.workspaces', real.read_text())
+    def test_vertical_bar_is_refused_before_any_change(self):
+        d = copy.deepcopy(BASE)
+        d['bar']['position'] = 'left'
+        m.write_json(self.shell, d)
+        with self.assertRaisesRegex(RuntimeError, 'omarchy bar position top'):
+            self.install()
+        self.assertEqual(json.loads(self.shell.read_text()), d)
+        self.assertFalse((self.config/'plugins').exists())
+        self.assertFalse(self.hook.exists())
+    def test_only_runs_from_the_checkout(self):
+        elsewhere = Path(self.tmp.name)/'clone'
+        shutil.copytree(self.checkout, elsewhere)
+        with self.assertRaisesRegex(RuntimeError, 'from the theme checkout'):
+            self.install(source=elsewhere)
+        shutil.rmtree(self.checkout/'.git')
+        with self.assertRaisesRegex(RuntimeError, 'omarchy theme install'):
+            self.install()
+        self.assertFalse(self.hook.exists())
+    def test_gitdir_file_counts_as_a_checkout(self):
+        shutil.rmtree(self.checkout/'.git')
+        (self.checkout/'.git').write_text('gitdir: /elsewhere\n')
+        self.install()
+        self.assertTrue(self.hook.exists())
+    def test_no_apply_uninstall_leaves_gtk_services_alone(self):
+        self.install()
+        with patch.object(m.subprocess, 'run') as run:
+            self.uninstall()
+        gtk = [call.args[0] for call in run.call_args_list
+               if any(str(part).endswith(('gtk3.py', 'gtk4-libadwaita.py')) for part in call.args[0])]
+        self.assertEqual(len(gtk), 2)
+        for cmd in gtk:
+            self.assertIn('--no-restart', cmd)
+    def test_cli_has_only_uninstall(self):
+        with patch('sys.stderr', io.StringIO()):
+            for retired in ('--reinstall', '--light', '--theme-only', '--dry-run', '--no-apply', 'gtk'):
+                with self.assertRaises(SystemExit, msg=retired):
+                    m.main([retired])
+
+class Generators(unittest.TestCase):
+    """Palettes and files the hooks and build.py generate."""
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.home = Path(self.tmp.name)/'user'
+        self.home.mkdir()
     def test_gtk4_palette_generator(self):
         import importlib.util
         spec = importlib.util.spec_from_file_location('gtk4', ROOT/'scripts'/'gtk4-libadwaita.py')
@@ -330,14 +426,6 @@ class Installation(unittest.TestCase):
         with patch.object(g.subprocess, 'run', side_effect=OSError), patch.object(g.os, 'kill') as kill:
             g.restart_gtk_services()
         kill.assert_not_called()
-    def test_no_apply_uninstall_leaves_gtk_services_alone(self):
-        self.install(theme_only=True)
-        with patch.object(m.subprocess, 'run') as run:
-            self.uninstall()
-        for call in run.call_args_list:
-            cmd = call.args[0]
-            if any(str(part).endswith(('gtk3.py', 'gtk4-libadwaita.py')) for part in cmd):
-                self.assertIn('--no-restart', cmd)
     def test_chromium_seed(self):
         import colorsys
         import re
@@ -412,643 +500,6 @@ class Installation(unittest.TestCase):
         self.assertFalse((profile/'chrome/omarchy-dark-r.css').exists())
         self.assertEqual((profile/'chrome/userChrome.css').read_text(), '/* mine */\n#urlbar { opacity: 1; }\n')
         self.assertEqual((profile/'user.js').read_text(), 'user_pref("browser.startup.page", 1);\n')
-    def test_round_trip_preserves_unrelated_changes(self):
-        self.install()
-        self.assert_gtk4_hooks()
-        d = json.loads(self.shell.read_text())
-        # keep the rest of the original test body by re-reading below marker if needed
-        clock = next(x for x in d['bar']['layout']['left'] if x['id'] == 'dark-r.clock')
-        self.assertEqual(clock['format'], 'HH:mm')
-        ids = [x['id'] for x in d['bar']['layout']['right']]
-        self.assertIn('dark-r.plate', ids)
-        self.assertNotIn('dark-r.band', ids)
-        self.assertEqual(d['idle'], BASE['idle'])
-        self.assertEqual(d['plugins'], BASE['plugins'])
-        self.assertEqual(clock['timezone'], 'Europe/Zurich')
-        self.assertEqual(d['bar']['layout']['center'][0]['id'], 'dark-r.workspaces')
-        self.assertNotIn('centerAnchor', d['bar'])
-        self.assert_always_hooks()
-        theme = self.home/'.config/omarchy/themes/dark-r'
-        for name in ('alacritty.toml', 'kitty.conf', 'ghostty.conf', 'foot.ini'):
-            self.assertFalse((theme/name).exists())  # Omarchy renders these from colors.toml.
-        d['idle']['lock'] = 900
-        d['bar']['layout']['right'].append({'id': 'new.widget'})
-        clock['timezone'] = 'UTC'
-        m.write_json(self.shell, d)
-        self.uninstall()
-        d = json.loads(self.shell.read_text())
-        self.assertEqual(d['idle']['lock'], 900)
-        self.assertEqual(d['bar']['layout']['right'][-1]['id'], 'new.widget')
-        self.assertNotIn('dark-r.plate', [x['id'] for x in d['bar']['layout']['right']])
-        self.assertEqual(d['bar']['layout']['center'][0]['id'], 'omarchy.clock')
-        self.assertEqual(d['bar']['layout']['center'][0]['format'], 'HH:mm')
-        self.assertEqual(d['bar']['layout']['center'][0]['timezone'], 'UTC')
-        self.assertFalse((self.home/'.config/omarchy/hooks/theme-set.d/dark-r-gtk4.sh').exists())
-        self.assertFalse((self.home/'.config/omarchy/hooks/dark-r-gtk4-libadwaita.py').exists())
-        self.assertFalse((self.home/'.config/omarchy/hooks/theme-set.d/dark-r-vscode-surfaces.sh').exists())
-        self.assertFalse((self.home/'.config/omarchy/hooks/dark-r-vscode-surfaces.py').exists())
-        self.assertFalse((self.home/'.config/omarchy/hooks/theme-set.d/dark-r-firefox.sh').exists())
-        self.assertFalse((self.home/'.config/omarchy/hooks/dark-r-firefox-chrome.py').exists())
-    def test_center_group_stays_beside_the_workspaces(self):
-        d = copy.deepcopy(BASE)
-        d['bar']['layout']['centerBegin'] = [{'id': 'personal.before'}]
-        d['bar']['layout']['center'] = [
-            {'id': 'omarchy.indicators'},
-            {'id': 'omarchy.clock', 'format': 'HH:mm', 'timezone': 'Europe/Zurich'},
-            {'id': 'omarchy.elsewhen'},
-        ]
-        d['bar']['layout']['centerEnd'] = [{'id': 'personal.after'}]
-        m.write_json(self.shell, d)
-        self.install()
-        laid = json.loads(self.shell.read_text())['bar']['layout']
-        self.assertEqual([x['id'] for x in laid['centerBegin']], ['personal.before', 'dark-r.indicators'])
-        self.assertEqual([x['id'] for x in laid['center']], ['dark-r.workspaces'])
-        self.assertEqual([x['id'] for x in laid['centerEnd']], ['omarchy.elsewhen', 'personal.after'])
-        self.assertEqual(laid['left'][1]['id'], 'dark-r.clock')
-        self.assertEqual(laid['left'][1]['format'], 'HH:mm')
-        current = json.loads(self.shell.read_text())
-        current['bar']['layout']['centerEnd'].append({'id': 'new.widget'})
-        m.write_json(self.shell, current)
-        self.uninstall()
-        restored = json.loads(self.shell.read_text())
-        layout = restored['bar']['layout']
-        self.assertEqual([x['id'] for x in layout['center']], ['omarchy.indicators', 'omarchy.clock', 'omarchy.elsewhen'])
-        self.assertEqual(layout['center'][1]['timezone'], 'Europe/Zurich')
-        self.assertEqual([x['id'] for x in layout['left']], ['omarchy.menu', 'omarchy.workspaces', 'personal.chat'])
-        self.assertEqual(layout['centerEnd'][-1]['id'], 'new.widget')
-        self.assertEqual([x['id'] for x in layout['centerBegin']], ['personal.before'])
-        self.assertEqual(restored['bar']['centerAnchor'], 'omarchy.clock')
-    def test_uninstall_reverts_widgets_missing_from_record(self):
-        # A widget renamed on the bar but absent from the record still goes back.
-        d = copy.deepcopy(BASE)
-        d['bar']['layout']['center'].insert(0, {'id': 'omarchy.indicators', 'size': 2})
-        m.write_json(self.shell, d)
-        self.install()
-        record_path = self.home/'.local/state/omarchy-dark-r/install.json'
-        record = json.loads(record_path.read_text())
-        del record['replaced']['dark-r.indicators']
-        record_path.write_text(json.dumps(record))
-        self.uninstall()
-        layout = json.loads(self.shell.read_text())['bar']['layout']
-        self.assertEqual(layout['center'][0], {'id': 'omarchy.indicators', 'size': 2})
-        self.assertFalse(any(x['id'].startswith('dark-r.') for entries in layout.values() for x in entries))
-    def test_uninstall_twice_keeps_the_restored_bar(self):
-        d = copy.deepcopy(BASE)
-        d['bar']['layout']['center'] = [
-            {'id': 'omarchy.indicators'},
-            {'id': 'omarchy.clock', 'format': 'HH:mm'},
-            {'id': 'omarchy.elsewhen'},
-            {'id': 'personal.music'},
-        ]
-        m.write_json(self.shell, d)
-        self.install()
-        record = json.loads((self.home/'.local/state/omarchy-dark-r/install.json').read_text())
-        once = m.unpatch_shell(json.loads(self.shell.read_text()), record)
-        self.assertEqual([x['id'] for x in once['bar']['layout']['center']],
-                         ['omarchy.indicators', 'omarchy.clock', 'omarchy.elsewhen', 'personal.music'])
-        self.assertEqual(m.unpatch_shell(once, record), once)
-    def test_clock_format_survives_install_and_uninstall_twice(self):
-        for _ in range(2):
-            self.install()
-            clock = next(x for x in json.loads(self.shell.read_text())['bar']['layout']['left'] if x['id'] == 'dark-r.clock')
-            self.assertEqual(clock['format'], 'HH:mm')
-            self.uninstall()
-            clock = json.loads(self.shell.read_text())['bar']['layout']['center'][0]
-            self.assertEqual((clock['id'], clock['format'], clock['timezone']), ('omarchy.clock', 'HH:mm', 'Europe/Zurich'))
-            self.assertFalse((self.home/'.config/omarchy/plugins/dark-r.clock').exists())
-    def test_uninstall_accepts_a_plugin_that_matches_this_checkout(self):
-        source = self.source_copy()
-        self.install(source=source)
-        plugin = self.home/'.config/omarchy/plugins/dark-r.clock/Model.js'
-        plugin.write_text(plugin.read_text() + '\n// shipped from this checkout\n')
-        shutil.copy2(plugin, source/'plugins/dark-r.clock/Model.js')
-        self.uninstall(source=source)
-        clock = json.loads(self.shell.read_text())['bar']['layout']['center'][0]
-        self.assertEqual((clock['id'], clock['format']), ('omarchy.clock', 'HH:mm'))
-        self.assertFalse((self.home/'.local/state/omarchy-dark-r/install.json').exists())
-    def test_install_leaves_the_clock_format(self):
-        d = copy.deepcopy(BASE)
-        d['bar']['layout']['center'][0]['format'] = 'HH:mm:ss'
-        m.write_json(self.shell, d)
-        self.install()
-        clock = next(x for x in json.loads(self.shell.read_text())['bar']['layout']['left'] if x['id'] == 'dark-r.clock')
-        self.assertEqual(clock['format'], 'HH:mm:ss')
-        self.assertEqual(clock['timezone'], 'Europe/Zurich')
-        self.uninstall()
-        clock = json.loads(self.shell.read_text())['bar']['layout']['center'][0]
-        self.assertEqual((clock['id'], clock['format']), ('omarchy.clock', 'HH:mm:ss'))
-    def test_uninstall_resets_theme_clock_formats(self):
-        for before, expected in (('HH:mm', 'HH:mm'), ('yyyyMM.dd ddd HH:mm', 'dddd HH:mm')):
-            with self.subTest(before=before):
-                self.setUp()
-                d = copy.deepcopy(BASE)
-                d['bar']['layout']['center'][0]['format'] = before
-                m.write_json(self.shell, d)
-                self.install()
-                current = json.loads(self.shell.read_text())
-                clock = next(x for x in current['bar']['layout']['left'] if x['id'] == 'dark-r.clock')
-                clock['format'] = 'yyyyMM.dd ddd HH:mm'
-                m.write_json(self.shell, current)
-                with patch.dict(os.environ, {'OMARCHY_PATH': str(self.platform)}):
-                    self.uninstall()
-                clock = json.loads(self.shell.read_text())['bar']['layout']['center'][0]
-                self.assertEqual((clock['id'], clock['format']), ('omarchy.clock', expected))
-                self.tearDown()
-    def test_stock_clock_format_comes_from_omarchy(self):
-        stock = self.platform/'config/omarchy/shell.json'
-        stock.parent.mkdir(parents=True)
-        stock.write_text(json.dumps({'bar': {'layout': {'center': [{'id': 'omarchy.clock', 'format': 'ddd HH:mm'}]}}}))
-        self.assertEqual(m.stock_clock_format(self.platform), 'ddd HH:mm')
-        stock.unlink()
-        self.assertEqual(m.stock_clock_format(self.platform), m.STOCK_CLOCK_FORMAT)
-    def test_custom_clones_are_preserved(self):
-        d = copy.deepcopy(BASE)
-        d['bar']['layout']['center'][0]['id'] = 'custom.clock'
-        d['bar']['centerAnchor'] = 'custom.clock'
-        m.write_json(self.shell, d)
-        self.install()
-        after = json.loads(self.shell.read_text())
-        self.assertEqual(after['bar']['layout']['center'], d['bar']['layout']['center'])
-        self.assertEqual(after['bar']['centerAnchor'], 'custom.clock')
-    def test_checkout_file_is_left_alone(self):
-        theme = self.source_copy()
-        p = theme/'mine.txt'
-        p.write_text('personal palette')
-        self.install()
-        self.uninstall()
-        self.assertEqual(p.read_text(), 'personal palette')
-        self.assertTrue((theme/'.git').is_dir())
-    def test_reinstall_refuses_before_changes(self):
-        self.install()
-        before = self.shell.read_bytes()
-        with self.assertRaises(RuntimeError): self.install()
-        self.assertEqual(before, self.shell.read_bytes())
-    def test_reinstall_refreshes_plugins_without_touching_the_checkout(self):
-        source = self.source_copy()
-        personal = source/'mine.txt'
-        personal.write_text('personal palette')
-        self.install(source=source)
-        shell = json.loads(self.shell.read_text())
-        shell['idle']['lock'] = 900
-        m.write_json(self.shell, shell)
-        qml = source/'plugins/dark-r.stars/Stars.qml'
-        qml.write_text(qml.read_text() + '\n// trail\n')
-        record = self.install(source=source, reinstall=True)
-        self.assertFalse(any(entry['path'].endswith('/themes/dark-r') for entry in record['targets']))
-        self.assertEqual(personal.read_text(), 'personal palette')
-        self.assertIn('// trail', (self.home/'.config/omarchy/plugins/dark-r.stars/Stars.qml').read_text())
-        restored = json.loads(self.shell.read_text())
-        self.assertEqual(restored['idle']['lock'], 900)
-        self.assertEqual([x['id'] for x in restored['bar']['layout']['right']].count('dark-r.plate'), 1)
-        self.assertEqual([x['id'] for x in restored['bar']['layout']['left']].count('dark-r.stars'), 1)
-        self.uninstall()
-        self.assertEqual(personal.read_text(), 'personal palette')
-    def test_reinstall_leaves_the_clock_format(self):
-        source = self.source_copy()
-        self.install(source=source)
-        shell = json.loads(self.shell.read_text())
-        clock = next(x for x in shell['bar']['layout']['left'] if x['id'] == 'dark-r.clock')
-        clock['format'] = 'HH:mm'
-        shell['idle']['lock'] = 900
-        m.write_json(self.shell, shell)
-        self.install(source=source, reinstall=True)
-        restored = json.loads(self.shell.read_text())
-        clock = next(x for x in restored['bar']['layout']['left'] if x['id'] == 'dark-r.clock')
-        self.assertEqual(clock['format'], 'HH:mm')
-        self.assertEqual(clock['timezone'], 'Europe/Zurich')
-        self.assertEqual(restored['idle']['lock'], 900)
-    def test_reinstall_keeps_a_clock_label_chosen_later(self):
-        source = self.source_copy()
-        self.install(source=source)
-        shell = json.loads(self.shell.read_text())
-        clock = next(x for x in shell['bar']['layout']['left'] if x['id'] == 'dark-r.clock')
-        clock['format'] = 'HH:mm:ss'
-        m.write_json(self.shell, shell)
-        self.install(source=source, reinstall=True)
-        clock = next(x for x in json.loads(self.shell.read_text())['bar']['layout']['left'] if x['id'] == 'dark-r.clock')
-        self.assertEqual(clock['format'], 'HH:mm:ss')
-    def test_reinstall_leaves_files_in_the_checkout(self):
-        source = self.source_copy()
-        self.install(source=source)
-        foot = source/'foot.ini'
-        foot.write_text('[colors-dark]\nalpha=0.85\n')
-        self.install(source=source, reinstall=True)
-        self.assertEqual(foot.read_text(), '[colors-dark]\nalpha=0.85\n')
-        self.assertTrue((source/'.git').is_dir())
-    def test_reinstall_keeps_theme_only(self):
-        source = self.source_copy()
-        self.install(source=source, theme_only=True)
-        self.install(source=source, reinstall=True)
-        self.assertFalse((self.home/'.config/omarchy/plugins').exists())
-    def test_reinstall_refuses_local_edits(self):
-        source = self.source_copy()
-        self.install(source=source)
-        plugin = self.home/'.config/omarchy/plugins/dark-r.stars/Stars.qml'
-        plugin.write_text(plugin.read_text() + '\n// mine\n')
-        edited = plugin.read_text()
-        shell = self.shell.read_bytes()
-        with self.assertRaises(RuntimeError): self.install(source=source, reinstall=True)
-        self.assertEqual(plugin.read_text(), edited)
-        self.assertEqual(self.shell.read_bytes(), shell)
-    def test_reinstall_without_install_does_nothing(self):
-        with self.assertRaises(RuntimeError): self.install(reinstall=True)
-        self.assertFalse((self.home/'.local/state/omarchy-dark-r/install.json').exists())
-        self.assertEqual(json.loads(self.shell.read_text()), BASE)
-    def test_reinstall_apply_failure_restores_files(self):
-        source = self.source_copy()
-        self.install(source=source)
-        installed = self.home/'.config/omarchy/plugins/dark-r.stars/Stars.qml'
-        before_plugin = installed.read_text()
-        before_record = (self.home/'.local/state/omarchy-dark-r/install.json').read_text()
-        (source/'plugins/dark-r.stars/Stars.qml').write_text(before_plugin + '\n// next\n')
-        with patch.object(m.subprocess, 'run', side_effect=[subprocess.CalledProcessError(1, 'omarchy'), None, None]):
-            with self.assertRaises(subprocess.CalledProcessError):
-                m.install(self.home, source=source, apply=True, omarchy_path=self.platform, reinstall=True)
-        self.assertEqual(installed.read_text(), before_plugin)
-        self.assertEqual((self.home/'.local/state/omarchy-dark-r/install.json').read_text(), before_record)
-        self.assertFalse(any(self.home.joinpath('.local/state/omarchy-dark-r').glob('reinstall-*')))
-        self.assertFalse(any(self.home.joinpath('.local/state/omarchy-dark-r').glob('stage-*')))
-    def test_reinstall_flag_rejects_option_changes(self):
-        for flag in ('--theme-only', '--light'):
-            with self.subTest(flag=flag):
-                with patch.object(sys, 'argv', ['manage.py', '--reinstall', flag]), patch('sys.stderr', io.StringIO()):
-                    with self.assertRaises(SystemExit):
-                        m.main()
-    def test_light_flag_installs_without_touching_the_bar(self):
-        theme = self.source_copy()
-        with patch.object(sys, 'argv', ['manage.py', '--light', '--no-apply']), \
-             patch.object(m.Path, 'home', return_value=self.home), \
-             patch.object(m, 'ROOT', theme), \
-             patch('sys.stdout', io.StringIO()) as out:
-            self.assertEqual(m.main(), 0)
-        self.assertIn('gtk firefox wallpapers', out.getvalue())
-        self.assertEqual(json.loads(self.shell.read_text()), BASE)
-        self.assertFalse((self.home/'.config/omarchy/plugins').exists())
-        self.assertTrue((self.home/'.config/omarchy/themes/dark-r/shell.toml').is_file())
-        self.assert_gtk4_hooks()
-        self.assert_always_hooks()
-        record = json.loads((self.home/'.local/state/omarchy-dark-r/install.json').read_text())
-        self.assertEqual(record['components'], ['gtk', 'firefox', 'wallpapers'])
-    def test_conflicting_plugin_is_not_overwritten(self):
-        p = self.home/'.config/omarchy/plugins/dark-r.stars/mine.qml'
-        p.parent.mkdir(parents=True)
-        p.write_text('personal')
-        with self.assertRaises(RuntimeError): self.install()
-        self.assertEqual(p.read_text(), 'personal')
-        self.assertEqual(json.loads(self.shell.read_text()), BASE)
-    def test_install_ships_hidden_stars(self):
-        self.install()
-        d = json.loads(self.shell.read_text())
-        self.assertIn({'id': 'dark-r.stars', 'shown': False}, d['bar']['layout']['left'])
-        self.assertTrue((self.home/'.config/omarchy/plugins/dark-r.stars').is_dir())
-        self.assertIn('dark-r.plate', [x['id'] for x in d['bar']['layout']['right']])
-        # omarchy theme set drops every .lua file from a cloned theme and warns
-        # about it, so the theme ships none. Geometry comes from the installer.
-        self.assertEqual(list(ROOT.glob('*.lua')), [])
-    def test_theme_only_does_not_change_shell(self):
-        before = self.shell.read_bytes()
-        self.install(theme_only=True)
-        self.assertEqual(before, self.shell.read_bytes())
-        self.assertFalse((self.home/'.config/omarchy/plugins').exists())
-        self.uninstall()
-        self.assertEqual(before, self.shell.read_bytes())
-    def test_local_edits_block_destructive_uninstall(self):
-        self.install()
-        p = self.home/'.config/omarchy/plugins/dark-r.stars/Stars.qml'
-        p.write_text(p.read_text()+'\n// my edit\n')
-        before = self.shell.read_bytes()
-        with self.assertRaises(RuntimeError): self.uninstall()
-        self.assertEqual(before, self.shell.read_bytes())
-        self.assertIn('// my edit', p.read_text())
-    def test_apply_failure_rolls_back(self):
-        source = self.source_copy()
-        with patch.object(m.subprocess, 'run') as run:
-            run.side_effect = [subprocess.CalledProcessError(1, 'omarchy'), None, None]
-            with self.assertRaises(subprocess.CalledProcessError):
-                m.install(self.home, source=source, apply=True, omarchy_path=self.platform)
-        self.assertEqual(json.loads(self.shell.read_text()), BASE)
-        self.assertTrue((source/'.git').is_dir())
-        self.assertFalse((self.home/'.config/omarchy/plugins/dark-r.clock').exists())
-        self.assertFalse((self.home/'.local/state/omarchy-dark-r/install.json').exists())
-    def test_vertical_bar_rejected_without_changes(self):
-        d = copy.deepcopy(BASE);d['bar']['position'] = 'left'
-        m.write_json(self.shell, d)
-        with self.assertRaises(RuntimeError): self.install()
-        self.assertEqual(json.loads(self.shell.read_text()), d)
-    def test_reinstall_skips_plugins_removed_from_source(self):
-        source = self.source_copy()
-        self.install(source=source)
-        record_path = self.home/'.local/state/omarchy-dark-r/install.json'
-        record = json.loads(record_path.read_text())
-        ghost = self.home/'.config/omarchy/plugins/dark-r.audio'
-        record['targets'].append({'path': str(ghost), 'saved': None, 'digest': 'gone'})
-        record_path.write_text(json.dumps(record))
-        self.install(source=source, reinstall=True)
-        self.assertFalse(ghost.exists())
-        saved = json.loads(record_path.read_text())
-        self.assertFalse(any(entry['path'].endswith('dark-r.audio') for entry in saved['targets']))
-    def place_checkout(self):
-        theme = self.source_copy()
-        (theme/'README.md').write_text('keep\n')
-        return theme
-    def test_theme_checkout_installs_extensions_only(self):
-        theme = self.place_checkout()
-        colors = (theme/'colors.toml').read_bytes()
-        record = self.install(source=theme)
-        self.assertTrue(record['theme_checkout'])
-        self.assertFalse(any(entry['path'].endswith('/themes/dark-r') for entry in record['targets']))
-        self.assertEqual((theme/'colors.toml').read_bytes(), colors)
-        self.assertTrue((theme/'.git').is_dir())
-        self.assertEqual((theme/'README.md').read_text(), 'keep\n')
-        self.assertTrue((theme/'plugins/dark-r.workspaces').is_dir())
-        self.assertTrue((self.home/'.config/omarchy/plugins/dark-r.workspaces').is_dir())
-        self.assert_gtk4_hooks()
-    def test_theme_checkout_light_leaves_the_bar(self):
-        theme = self.place_checkout()
-        before = self.shell.read_text()
-        record = self.install(source=theme, theme_only=True)
-        self.assertTrue(record['theme_checkout'])
-        self.assertEqual(self.shell.read_text(), before)
-        self.assertFalse((self.home/'.config/omarchy/plugins/dark-r.workspaces').exists())
-        self.assert_gtk4_hooks()
-        self.assertTrue((theme/'.git').is_dir())
-    def test_gitdir_file_counts_as_a_checkout(self):
-        theme = self.place_checkout()
-        (theme/'.git').rmdir()
-        (theme/'.git').write_text('gitdir: /somewhere\n')
-        record = self.install(source=theme, theme_only=True)
-        self.assertTrue(record['theme_checkout'])
-        self.assertEqual((theme/'.git').read_text(), 'gitdir: /somewhere\n')
-        self.assertFalse(any(entry['path'].endswith('/themes/dark-r') for entry in record['targets']))
-    def test_other_directory_refuses_to_replace_a_theme_checkout(self):
-        theme = self.place_checkout()
-        other = Path(self.tmp.name)/'other'
-        shutil.copytree(theme, other, ignore=shutil.ignore_patterns('.git'))
-        (other/'.git').mkdir()
-        with self.assertRaises(RuntimeError) as caught:
-            m.install(self.home, source=other, apply=False, omarchy_path=self.platform)
-        self.assertIn('git checkout', str(caught.exception))
-        self.assertTrue((theme/'.git').is_dir())
-        self.assertEqual((theme/'README.md').read_text(), 'keep\n')
-        self.assertFalse((self.home/'.local/state/omarchy-dark-r/install.json').exists())
-        self.assertFalse((self.home/'.config/omarchy/plugins/dark-r.workspaces').exists())
-    def test_theme_checkout_reinstall_skips_theme_files(self):
-        theme = self.place_checkout()
-        self.install(source=theme)
-        (theme/'colors.toml').write_text('local palette\n')
-        qml = theme/'plugins/dark-r.stars/Stars.qml'
-        qml.write_text(qml.read_text() + '\n// trail\n')
-        record = self.install(source=theme, reinstall=True)
-        self.assertTrue(record['theme_checkout'])
-        self.assertEqual((theme/'colors.toml').read_text(), 'local palette\n')
-        self.assertTrue((theme/'.git').is_dir())
-        installed = self.home/'.config/omarchy/plugins/dark-r.stars/Stars.qml'
-        self.assertIn('// trail', installed.read_text())
-    def test_reinstall_drops_a_theme_directory_target(self):
-        source = self.source_copy()
-        self.install(source=source)
-        marker = source/'keep.txt'
-        marker.write_text('keep\n')
-        record_path = self.home/'.local/state/omarchy-dark-r/install.json'
-        record = json.loads(record_path.read_text())
-        record['targets'].append({'path': str(source), 'saved': None, 'digest': 'old'})
-        record_path.write_text(json.dumps(record))
-        record = self.install(source=source, reinstall=True)
-        self.assertEqual(marker.read_text(), 'keep\n')
-        self.assertTrue((source/'.git').is_dir())
-        self.assertFalse(any(entry['path'] == str(source) for entry in record['targets']))
-        self.assertTrue((self.home/'.config/omarchy/plugins/dark-r.workspaces').is_dir())
-    def test_theme_checkout_uninstall_leaves_the_theme(self):
-        theme = self.place_checkout()
-        self.current.write_text('dark-r\n')
-        self.install(source=theme)
-        seen = []
-        def run(cmd, **kwargs):
-            seen.append(list(cmd))
-            if list(cmd)[:2] == ['hyprctl', 'configerrors']:
-                return subprocess.CompletedProcess(cmd, 0, stdout='ok', stderr='')
-            return subprocess.CompletedProcess(cmd, 0, stdout='', stderr='')
-        with patch.object(m.subprocess, 'run', side_effect=run), patch.object(m, 'check_hyprland'):
-            record = self.uninstall(source=theme, apply=True)
-        self.assertTrue(record['theme_checkout'])
-        self.assertFalse(any(cmd[:3] == ['omarchy', 'theme', 'set'] for cmd in seen))
-        self.assertTrue((theme/'.git').is_dir())
-        self.assertTrue((theme/'colors.toml').is_file())
-        self.assertTrue((theme/'plugins/dark-r.workspaces').is_dir())
-        self.assertFalse((self.home/'.config/omarchy/plugins/dark-r.workspaces').exists())
-        self.assertFalse((self.home/'.config/omarchy/hooks/theme-set.d/dark-r-gtk4.sh').exists())
-        self.assertFalse((self.home/'.local/state/omarchy-dark-r/install.json').exists())
-    def test_symlink_target_rejected(self):
-        target = Path(self.tmp.name)/'important';target.mkdir()
-        p = self.home/'.config/omarchy/themes/dark-r';p.parent.mkdir(parents=True)
-        p.symlink_to(target, target_is_directory=True)
-        with self.assertRaises(RuntimeError): self.install()
-        self.assertTrue(p.is_symlink())
-    def test_symlinked_shell_json_is_written_through(self):
-        versioned = Path(self.tmp.name)/'dotfiles'/'config'/'omarchy'/'shell.json'
-        versioned.parent.mkdir(parents=True)
-        versioned.write_bytes(self.shell.read_bytes())
-        self.shell.unlink()
-        self.shell.symlink_to(versioned)
-        link = self.shell.readlink()
-        self.install()
-        self.assertEqual(self.shell.readlink(), link)
-        self.assertEqual(json.loads(versioned.read_text())['bar']['layout']['center'][0]['id'], 'dark-r.workspaces')
-        self.assertEqual(json.loads(versioned.read_text())['bar']['layout']['left'][1]['id'], 'dark-r.clock')
-        self.assertFalse((versioned.parent/'shell.json.dark-r-tmp').exists())
-        self.uninstall()
-        self.assertEqual(self.shell.readlink(), link)
-        self.assertEqual(json.loads(versioned.read_text()), BASE)
-
-    # --- 2.0: components, retired files, record upgrade -------------------
-    def downgrade_to_v1(self, theme_only=False):
-        """Rewrite the record and files the way a 1.x install left them."""
-        record_path = self.home/'.local/state/omarchy-dark-r/install.json'
-        record = json.loads(record_path.read_text())
-        record['version'] = 1
-        record['theme_only'] = theme_only
-        del record['components']
-        del record['source_digest']
-        record['corners_created_looknfeel'] = record.pop('geometry_created_looknfeel')
-        hooks = self.home/'.config/omarchy/hooks'
-        for helper, wrapper in (('dark-r-vscode-surfaces.py', 'theme-set.d/dark-r-vscode-surfaces.sh'),):
-            for name in (helper, wrapper):
-                (hooks/name).write_text('# 1.x\n')
-                record['targets'].append({'path': str(hooks/name), 'saved': None, 'digest': m.digest(hooks/name)})
-        if not theme_only:
-            shell = json.loads(self.shell.read_text())
-            shell['bar']['layout']['right'].insert(0, {'id': 'dark-r.weather', 'units': 'metric'})
-            m.write_json(self.shell, shell)
-            plugin = self.home/'.config/omarchy/plugins/dark-r.weather'
-            plugin.mkdir(parents=True)
-            (plugin/'BarWidget.qml').write_text('// 1.x copy\n')
-            record['targets'].append({'path': str(plugin), 'saved': None, 'digest': m.digest(plugin)})
-            record['replaced']['dark-r.weather'] = {'id': 'omarchy.weather'}
-            cluster = record['bar_place'].get('cluster') or {}
-            cluster.setdefault('centerEnd', []).append('dark-r.weather')
-            record['bar_place']['cluster'] = cluster
-        record_path.write_text(json.dumps(record))
-        return record_path
-    def test_reinstall_upgrades_a_v1_record_and_retires_old_files(self):
-        source = self.source_copy()
-        self.install(source=source)
-        record_path = self.downgrade_to_v1()
-        self.install(source=source, reinstall=True)
-        record = json.loads(record_path.read_text())
-        self.assertEqual(record['version'], 2)
-        self.assertEqual(record['components'], list(m.COMPONENTS))
-        self.assertIn('geometry_created_looknfeel', record)
-        self.assertNotIn('corners_created_looknfeel', record)
-        self.assertFalse(any('vscode' in entry['path'] or 'dark-r.weather' in entry['path'] for entry in record['targets']))
-        self.assertFalse((self.home/'.config/omarchy/hooks/dark-r-vscode-surfaces.py').exists())
-        self.assertFalse((self.home/'.config/omarchy/plugins/dark-r.weather').exists())
-        # The stock widget is back where the copy stood, with its settings.
-        shell = json.loads(self.shell.read_text())
-        self.assertEqual(shell['bar']['layout']['right'][0], {'id': 'omarchy.weather', 'units': 'metric'})
-        self.assertIn('omarchy.weather', record['bar_place']['cluster']['centerEnd'])
-        self.assertNotIn('dark-r.weather', record['bar_place']['cluster']['centerEnd'])
-        self.uninstall(source=source)
-        shell = json.loads(self.shell.read_text())
-        self.assertIn({'id': 'omarchy.weather', 'units': 'metric'}, shell['bar']['layout']['right'])
-    def test_reinstall_refuses_an_edited_retired_plugin(self):
-        source = self.source_copy()
-        self.install(source=source)
-        self.downgrade_to_v1()
-        widget = self.home/'.config/omarchy/plugins/dark-r.weather/BarWidget.qml'
-        widget.write_text('// mine\n')
-        shell = self.shell.read_bytes()
-        with self.assertRaises(RuntimeError):
-            self.install(source=source, reinstall=True)
-        self.assertEqual(widget.read_text(), '// mine\n')
-        self.assertEqual(self.shell.read_bytes(), shell)
-    def test_uninstall_reads_a_v1_record(self):
-        source = self.source_copy()
-        self.install(source=source)
-        self.downgrade_to_v1()
-        self.uninstall(source=source)
-        shell = json.loads(self.shell.read_text())
-        ids = [entry['id'] for entries in shell['bar']['layout'].values() for entry in entries]
-        self.assertFalse([i for i in ids if i.startswith('dark-r.')])
-        self.assertIn('omarchy.weather', ids)
-        self.assertFalse((self.home/'.config/omarchy/hooks/dark-r-vscode-surfaces.py').exists())
-        self.assertFalse((self.home/'.config/omarchy/plugins/dark-r.weather').exists())
-    def test_light_v1_record_keeps_the_bar_out(self):
-        source = self.source_copy()
-        self.install(source=source, theme_only=True)
-        record_path = self.downgrade_to_v1(theme_only=True)
-        self.install(source=source, reinstall=True)
-        self.assertEqual(json.loads(record_path.read_text())['components'], list(m.LIGHT_COMPONENTS))
-        self.assertFalse((self.home/'.config/omarchy/plugins').exists())
-    def test_components_install_only_what_was_asked(self):
-        record = self.install(components=['bar'])
-        hooks = self.home/'.config/omarchy/hooks'
-        self.assertEqual(record['components'], ['bar'])
-        self.assertTrue((self.home/'.config/omarchy/plugins/dark-r.workspaces').is_dir())
-        self.assertFalse((hooks/'dark-r-gtk3.py').exists())
-        self.assertFalse((hooks/'dark-r-firefox-chrome.py').exists())
-        self.assertFalse((hooks/'dark-r-wallpapers.py').exists())
-        self.assert_always_hooks()
-        self.uninstall()
-        self.assertFalse((hooks/'dark-r-geometry.py').exists())
-    def test_firefox_is_its_own_component(self):
-        self.install(components=['gtk'])
-        hooks = self.home/'.config/omarchy/hooks'
-        self.assertTrue((hooks/'dark-r-gtk3.py').is_file())
-        self.assertFalse((hooks/'dark-r-firefox-chrome.py').exists())
-        self.assertEqual(json.loads(self.shell.read_text()), BASE)
-    def test_unknown_component_is_refused(self):
-        with self.assertRaises(ValueError):
-            self.install(components=['bar', 'kde'])
-        self.assertFalse((self.home/'.local/state/omarchy-dark-r').exists())
-    def test_cli_rejects_components_with_reinstall(self):
-        with patch('sys.stderr', io.StringIO()):
-            with self.assertRaises(SystemExit):
-                m.main(['--reinstall', 'gtk'])
-            with self.assertRaises(SystemExit):
-                m.main(['--light', 'bar'])
-    def snapshot_tree(self):
-        files = {}
-        for path in sorted(self.home.rglob('*')):
-            if path.is_file() and not path.is_symlink():
-                files[str(path.relative_to(self.home))] = path.read_bytes()
-        return files
-    def test_dry_run_changes_nothing(self):
-        source = self.source_copy()
-        before = self.snapshot_tree()
-        lines = self.install(source=source, dry_run=True)['dry_run']
-        self.assertEqual(self.snapshot_tree(), before)
-        self.assertTrue(any('dark-r.workspaces' in line and line.startswith('create') for line in lines))
-        self.assertTrue(any('shell.json' in line for line in lines))
-        self.assertTrue(any('looknfeel.lua' in line for line in lines))
-        self.install(source=source)
-        before = self.snapshot_tree()
-        lines = self.install(source=source, reinstall=True, dry_run=True)['dry_run']
-        self.assertEqual(self.snapshot_tree(), before)
-        self.assertTrue(any(line.startswith('replace') for line in lines))
-        lines = self.uninstall(source=source, dry_run=True)['dry_run']
-        self.assertEqual(self.snapshot_tree(), before)
-        self.assertTrue(any(line.startswith('remove') for line in lines))
-    def test_install_records_the_checkout_state(self):
-        source = self.source_copy()
-        record = self.install(source=source)
-        self.assertEqual(record['source_digest'], common.source_digest(source))
-        (source/'plugins/dark-r.stars/Stars.qml').write_text('// next\n')
-        record = self.install(source=source, reinstall=True)
-        self.assertEqual(record['source_digest'], common.source_digest(source))
-
-class GeometryHook(unittest.TestCase):
-    def setUp(self):
-        self.tmp = tempfile.TemporaryDirectory()
-        self.addCleanup(self.tmp.cleanup)
-        self.home = Path(self.tmp.name)
-        self.hook = load_script('geometry')
-        self.look = self.home/'.config/hypr/looknfeel.lua'
-        self.look.parent.mkdir(parents=True)
-        self.user = 'hl.config({ input = { kb_layout = "us" } })\n'
-        self.look.write_text(self.user)
-        self.theme = self.home/'.local/state/omarchy/current/theme.name'
-        self.theme.parent.mkdir(parents=True)
-    def set_theme(self, name):
-        self.theme.write_text(name + '\n')
-        self.hook.apply(self.home, notify=False)
-        return self.look.read_text() if self.look.exists() else None
-    def test_block_follows_the_active_theme(self):
-        text = self.set_theme('dark-r')
-        self.assertIn('BEGIN Dark-R geometry', text)
-        self.assertTrue(text.startswith(self.user))
-        self.assertEqual(self.set_theme('dark-r'), text)
-        self.assertEqual(self.set_theme('tokyo-night'), self.user)
-        self.assertEqual(self.set_theme('dark-r'), text)
-        self.hook.apply(self.home, clear=True)
-        self.assertEqual(self.look.read_text(), self.user)
-    def test_older_rounding_block_is_replaced(self):
-        legacy = '-- BEGIN Dark-R corners\nhl.config({\n  decoration = {\n    rounding = 10,\n  },\n})\n-- END Dark-R corners\n'
-        self.look.write_text(self.user + '\n' + legacy)
-        text = self.set_theme('dark-r')
-        self.assertNotIn('Dark-R corners', text)
-        self.assertEqual(text.count('BEGIN Dark-R geometry'), 1)
-        self.assertEqual(self.set_theme('nord'), self.user)
-    def test_other_theme_without_the_file_creates_nothing(self):
-        self.look.unlink()
-        self.set_theme('nord')
-        self.assertFalse(self.look.exists())
-    def test_outdated_install_is_reported_once(self):
-        checkout = self.home/'.config/omarchy/themes/dark-r'
-        (checkout/'plugins/dark-r.stars').mkdir(parents=True)
-        (checkout/'scripts').mkdir()
-        (checkout/'plugins/dark-r.stars/Stars.qml').write_text('// installed\n')
-        state = self.home/'.local/state/omarchy-dark-r'
-        state.mkdir(parents=True)
-        (state/'install.json').write_text(json.dumps({'source_digest': common.source_digest(checkout)}))
-        self.theme.write_text('dark-r\n')
-        with patch.object(self.hook.subprocess, 'run') as run:
-            self.hook.apply(self.home)
-            run.assert_not_called()
-            (checkout/'plugins/dark-r.stars/Stars.qml').write_text('// pulled\n')
-            self.hook.apply(self.home)
-            self.hook.apply(self.home)
-        self.assertEqual(run.call_count, 1)
-        self.assertIn('--reinstall', ' '.join(run.call_args.args[0]))
 
 class ThemeFiles(unittest.TestCase):
     """The files omarchy theme install delivers, with no installer."""
@@ -1182,8 +633,19 @@ class Widgets(unittest.TestCase):
             declared[name] = set(re.findall(r'(?:property\s+[\w<>.]+\s+|function\s+)(\w+)', source))
         for qml in self.widgets():
             text = qml.read_text()
-            for owner, member in re.findall(r'(?<![\w.])(Color|Style|Util|I18n)\.(\w+)', text):
+            for owner, member in re.findall(r'(?:(?<![\w.])|(?<=Commons\.))(Color|Style|Util|I18n)\.(\w+)', text):
                 self.assertIn(member, declared[owner], f'{qml.relative_to(ROOT)}: {owner}.{member}')
+    def test_color_is_qualified(self):
+        # Qt Quick has a Color type of its own, which wins the bare name over
+        # qs.Commons' Color: Color.pick is then not a function.
+        import re
+        for qml in self.widgets():
+            self.assertFalse(re.findall(r'(?<![\w.])Color\.', qml.read_text()), str(qml.relative_to(ROOT)))
+    def test_skins_hold_against_omarchy(self):
+        if not (Path(os.environ.get('OMARCHY_PATH', '/usr/share/omarchy'))/'shell/Ui').is_dir():
+            self.skipTest('Omarchy is not installed')
+        result = subprocess.run(['bash', str(ROOT/'scripts/skin-check.sh')], capture_output=True, text=True)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
     def test_no_hard_coded_install_path(self):
         for qml in self.widgets():
             self.assertFalse('/usr/share/omarchy' in qml.read_text(), str(qml.relative_to(ROOT)))
@@ -1200,14 +662,19 @@ class Widgets(unittest.TestCase):
     def test_ipc_goes_through_shellipc(self):
         for qml in self.widgets():
             self.assertFalse('IpcHandler' in qml.read_text(), str(qml.relative_to(ROOT)))
-    def test_manifests_record_their_omarchy_base(self):
+    def test_manifests_record_the_widget_they_skin(self):
         for manifest in sorted((ROOT/'plugins').glob('*/manifest.json')):
             data = json.loads(manifest.read_text())
             self.assertEqual(data['id'], manifest.parent.name)
             self.assertNotEqual(data['author'], 'Omarchy', manifest.parent.name)
-            if manifest.parent.name in ('dark-r.clock', 'dark-r.indicators', 'dark-r.menu', 'dark-r.workspaces'):
-                self.assertRegex(data['omarchy'].get('basedOn', ''), r'^\d+\.\d+\.\d+$', manifest.parent.name)
-        # The menu copy is only a bar widget. Claiming omarchy.menu would route
+            # A skin loads Omarchy's widget from the running shell instead of
+            # copying it; it records the file and the release it was tried on.
+            if manifest.parent.name in ('dark-r.clock', 'dark-r.menu', 'dark-r.workspaces'):
+                self.assertNotIn('basedOn', data['omarchy'], manifest.parent.name)
+                self.assertTrue(data['omarchy'].get('skins', '').endswith('.qml'), manifest.parent.name)
+                self.assertNotIn('clonedFrom', data['omarchy'], manifest.parent.name)
+                self.assertRegex(data['omarchy'].get('testedWith', ''), r'^\d+\.\d+\.\d+$', manifest.parent.name)
+        # The menu skin is only a bar widget. Claiming omarchy.menu would route
         # the Omarchy menu itself to it.
         menu = json.loads((ROOT/'plugins/dark-r.menu/manifest.json').read_text())
         self.assertNotIn('clonedFrom', menu.get('omarchy', {}))

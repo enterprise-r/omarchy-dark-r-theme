@@ -1,19 +1,20 @@
 import QtQuick
 import Quickshell
 import qs.Commons
+import qs.Commons as Commons
 import qs.Ui
 
 // Zero-width decoration. Geometry is applied after layout: mapToItem is not
 // a binding, and the row's anchors move it once its width has already settled.
 //
 // Omarchy has no plugin API for drawing behind the bar, so this finds the
-// bar's strip, section row and surface by walking its item tree as it is in
-// Omarchy 4.5.0 (findStrip, findRow, findSurface). When any of them is not
-// found the plate draws nothing.
+// bar's strip, section row and surface by walking its item tree (findStrip,
+// findRow, findSurface), last checked on Omarchy 4.6.0. When any of them is
+// not found the plate draws nothing.
 BarWidget {
   id: root
   // The look follows the active theme's shell.toml, not the palette.
-  readonly property bool darkR: Color.themeShellValues["dark-r.theme"] === "dark-r"
+  readonly property bool darkR: Commons.Color.themeShellValues["dark-r.theme"] === "dark-r"
   // A transparent bar samples the wallpaper and, on a bright field, switches
   // its ink to the near-black contrast color. This plate is opaque and would
   // otherwise be that same black under the dark ink. Match the ink: bright
@@ -21,7 +22,7 @@ BarWidget {
   // sample in a color property; a var copy does not expose hslLightness.
   readonly property color ink: bar ? bar.barForeground : "transparent"
   readonly property bool darkInk: bar && bar.transparent === true && ink.a > 0.5 && ink.hslLightness < 0.45
-  readonly property color plateColor: darkInk ? Color.flatColor(Color.pick("dark-r.plate-light", ""), Color.foreground) : Color.background
+  readonly property color plateColor: darkInk ? Commons.Color.flatColor(Commons.Color.pick("dark-r.plate-light", ""), Commons.Color.foreground) : Commons.Color.background
   // Clear bars leave the wallpaper showing. Opaque and glassy bars paint a
   // full strip; that strip uses this same plate color.
   readonly property bool fullBar: bar && bar.transparent === false
