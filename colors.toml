@@ -26,3 +26,6 @@ bright_blue = "#bdcbd9"
 bright_magenta = "#d2bced"
 hyprland_active_border = "#96c5cf"
 hyprland_inactive_border = "#3f2c53"
+# Omarchy's app icons, in the dock and the launcher: sage, like the bar's
+# Omarchy button. Without it they take the amber accent.
+icon_main = "#77af8a"

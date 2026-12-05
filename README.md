@@ -53,6 +53,7 @@ setting.
 | Chosen | `#77af8a` | Selected control, menu and launcher row, current workspace, the bar's Omarchy button |
 | Active | `#96c5cf` | Active window border, the field you are typing in |
 | Card | `#181820` | Popups, the launcher, the menu, notifications |
+| Icons | `#77af8a` | App icons in the dock and launcher |
 | Background | `#0c040f` | The desktop behind them |
 
 The full list is under [Where the colors go](#where-the-colors-go).
@@ -178,6 +179,7 @@ The theme and the extras recolor. Control shapes stay with the application.
 | Links | `bright_magenta`, hover `bright_yellow`, visited `yellow` | GTK 4 and Firefox |
 | Hover fill | solid `accent`, text `background` | GTK 4 and Firefox buttons, rows, tabs, and menus. VS Code tabs and the status bar. Lists and toolbars in VS Code hover with `#3f2c53`, so an amber match stays readable |
 | Destructive | `red`, hover `bright_red` | GTK 3, GTK 4, and Firefox buttons |
+| App icons | `icon_main`, set to `green` `#77af8a` | Omarchy's app icons in the dock and the launcher. Omarchy draws their small details, such as folder tabs, in `bright_magenta` to set them apart |
 
 ## Development
 
